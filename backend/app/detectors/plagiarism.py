@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from ..core.parsing import Node, build_ast, lex, normalize, walk
 
@@ -138,6 +138,32 @@ def _ast_match(a: Fingerprint, b: Fingerprint) -> tuple[int, list[dict]]:
         covered_spans.append((s, e))
         pairs.append({"a": [s, e], "b": [bs, be], "size": size})
     return min(covered_nodes, a.ast_total), pairs
+
+
+def exclude_starter(fp: Fingerprint, starters: list[Fingerprint]) -> Fingerprint:
+    """Remove the parts of `fp` that also occur in instructor-provided starter code (same language only).
+
+    Two students who both kept the given template would otherwise look similar. We drop:
+    * token fingerprints (winnow hashes) that appear in the starter code, and
+    * AST subtrees that match a starter subtree (largest first, nested ones included), and shrink the AST node
+      total by the same amount, so similarity is measured only over the code the student actually wrote.
+    """
+    starters = [s for s in starters if s.language == fp.language]
+    if not starters:
+        return fp
+    starter_hashes = {h for s in starters for h, _ in s.winnow}
+    winnow_kept = [(h, p) for h, p in fp.winnow if h not in starter_hashes]
+    ranges = {h: list(v) for h, v in fp.ast_ranges.items()}
+    total = fp.ast_total
+    for s in starters:
+        cur = replace(fp, ast_counts={h: len(v) for h, v in ranges.items() if v}, ast_ranges=ranges, ast_total=total)
+        covered, pairs = _ast_match(cur, s)
+        spans = [tuple(p["a"]) for p in pairs]
+        # drop every subtree lying inside a starter-matched span (the span itself and everything nested in it)
+        ranges = {h: [r for r in v if not any(cs <= r[0] and r[1] <= ce for cs, ce in spans)] for h, v in ranges.items()}
+        total = max(0, total - covered)
+    ranges = {h: v for h, v in ranges.items() if v}
+    return replace(fp, winnow=winnow_kept, ast_total=total, ast_ranges=ranges, ast_counts={h: len(v) for h, v in ranges.items()})
 
 
 def compare(a: Fingerprint, b: Fingerprint, cfg: PlagiarismConfig) -> dict:

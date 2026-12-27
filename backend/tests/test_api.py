@@ -226,7 +226,8 @@ def test_train_xgboost_from_ui_and_hot_reload(client, pair_rows):
     assert client.get("/api/v1/health").json()["models"]["xgboost"]["available"] is True
     assert client.get("/api/v1/metrics").json()["xgboost"]["test"]
     f = client.post("/api/v1/analyze", json=body()).json()["result"]["files"][0]
-    assert f["ai"]["engine"] == "ensemble" and set(f["ai"]["models"]) == {"xgboost", "heuristic"}
+    assert f["ai"]["engine"] == "xgboost" and set(f["ai"]["models"]) == {"xgboost", "heuristic"}
+    assert f["ai"]["models"]["heuristic"]["role"] == "reference"
 
 
 def test_plagiarism_benchmark_task(client):

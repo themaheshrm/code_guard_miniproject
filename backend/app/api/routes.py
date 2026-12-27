@@ -40,7 +40,7 @@ def _validate(req: AnalyzeRequest, request: Request) -> None:
     s = request.app.state.settings
     if len(req.files) > s.max_batch_files:
         raise HTTPException(413, f"Too many files (max {s.max_batch_files}).")
-    for f in req.files:
+    for f in [*req.files, *req.starter_files]:
         if len(f.code.encode("utf-8", errors="ignore")) > s.max_file_bytes:
             raise HTTPException(413, f"{f.name} exceeds {s.max_file_bytes} bytes.")
     names = [f.name for f in req.files]
@@ -116,24 +116,12 @@ async def _read_limited(up: UploadFile, limit: int) -> bytes:
     return raw
 
 
-@router.post("/jobs/upload", status_code=202)
-async def create_job_upload(
-    request: Request,
-    files: list[UploadFile] = File(...),
-    options: str = Form("{}"),
-    title: str | None = Form(None),
-):
-    s = request.app.state.settings
-    try:
-        opts = Options(**json.loads(options or "{}"))
-    except Exception as e:
-        raise HTTPException(422, f"Invalid options JSON: {e}")
-    if len(files) > s.max_batch_files:
-        raise HTTPException(413, f"Too many files (max {s.max_batch_files}).")
+async def _read_text_files(uploads: list[UploadFile], limit: int) -> list[FileIn]:
+    """Decode uploaded text files; skip binary/empty ones; make duplicate names unique (file.py, file_1.py)."""
     items: list[FileIn] = []
     seen_names: dict[str, int] = {}
-    for up in files:
-        raw = await _read_limited(up, s.max_file_bytes)
+    for up in uploads:
+        raw = await _read_limited(up, limit)
         if b"\x00" in raw[:4096]:
             continue  # binary file
         try:
@@ -151,10 +139,30 @@ async def create_job_upload(
             seen_names[base_name] = 0
             final_name = base_name
         items.append(FileIn(name=final_name, code=text))
+    return items
+
+
+@router.post("/jobs/upload", status_code=202)
+async def create_job_upload(
+    request: Request,
+    files: list[UploadFile] = File(...),
+    starter: list[UploadFile] = File(default=[]),
+    options: str = Form("{}"),
+    title: str | None = Form(None),
+):
+    s = request.app.state.settings
+    try:
+        opts = Options(**json.loads(options or "{}"))
+    except Exception as e:
+        raise HTTPException(422, f"Invalid options JSON: {e}")
+    if len(files) > s.max_batch_files:
+        raise HTTPException(413, f"Too many files (max {s.max_batch_files}).")
+    items = await _read_text_files(files, s.max_file_bytes)
     if not items:
         raise HTTPException(422, "No non-empty text files uploaded.")
+    starter_items = await _read_text_files(starter, s.max_file_bytes)
     try:
-        req = AnalyzeRequest(files=items, options=opts, title=title)
+        req = AnalyzeRequest(files=items, starter_files=starter_items, options=opts, title=title)
     except ValidationError as e:
         raise HTTPException(422, str(e))
     _validate(req, request)

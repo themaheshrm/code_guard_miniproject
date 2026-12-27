@@ -38,10 +38,7 @@ class Settings(BaseSettings):
     plagiarism_threshold: float = 0.5
     token_weight: float = 0.5  # combined = w*token + (1-w)*ast
 
-    # AI detector ensemble
-    ai_weight_xgb: float = 0.4
-    ai_weight_codebert: float = 0.6
-    ai_weight_heuristic: float = 0.2   # used only when a trained model is present; alone it gets the full weight
+    # AI detector: one engine decides (XGBoost > CodeBERT > heuristic); the rest are reference-only
     enable_codebert: bool = True
     enable_heuristic: bool = True
     enable_vuln_model: bool = True

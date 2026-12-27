@@ -1,13 +1,14 @@
 """AI-generated-code detector.
 
-Three engines, combined as a weighted ensemble:
+Three engines. Exactly one decides the verdict (XGBoost if trained on the file's language, else CodeBERT, else the
+heuristic); the others are reported for reference only:
 
 * **XGBoost** on 45 stylometric features (``ml/train_xgboost.py``) — trained model, optional.
 * **CodeBERT** fine-tuned classifier (``ml/train_codebert.py``) — trained model, optional (needs torch).
 * **Heuristic stylometry** — a transparent, always-available scorer built from well-documented signals of
   LLM-written code (dense docstrings/comments, type hints, long descriptive identifiers, perfectly uniform
   formatting, main guards, defensive error handling). It needs no training data, so the app gives a useful,
-  explainable estimate out of the box; when trained models are present it only gets a small ensemble weight.
+  explainable estimate out of the box; once a trained model covers the language it becomes reference-only.
 
 Every response says which engines produced the score. Block-level attribution uses occlusion: the probability drop
 when a function/class is removed from the file.
@@ -51,7 +52,13 @@ class XGBDetector:
             self.error = "Model was trained with a different feature set; retrain."
             return
         self.threshold = float(self.meta.get("threshold", 0.5))
+        # Languages seen in training. Features of other languages were never learned, so the model is not used on them.
+        # (Artefacts written before this field existed carry no list; they keep the old behaviour of scoring everything.)
+        self.languages: list[str] | None = self.meta.get("languages") or None
         self.available = True
+
+    def supports(self, lang: str) -> bool:
+        return self.available and (self.languages is None or lang in self.languages)
 
     def proba(self, code: str, lang: str) -> float:
         d = self._xgb.DMatrix(np.array([feature_vector(code, lang)]), feature_names=FEATURE_NAMES)
@@ -230,10 +237,8 @@ def occlusion_blocks(code: str, lang: str, predict: Callable[[str], float], base
 
 
 class AIDetector:
-    def __init__(self, artifacts: Path, w_xgb: float, w_bert: float, enable_codebert: bool = True,
-                 enable_heuristic: bool = True, w_heuristic: float = 0.2):
+    def __init__(self, artifacts: Path, enable_codebert: bool = True, enable_heuristic: bool = True):
         self.artifacts, self.enable_codebert, self.enable_heuristic = artifacts, enable_codebert, enable_heuristic
-        self.w_xgb, self.w_bert, self.w_heur = w_xgb, w_bert, w_heuristic
         self._lock = threading.Lock()
         self.heur = HeuristicDetector() if enable_heuristic else None
         self._load()
@@ -256,49 +261,60 @@ class AIDetector:
     def status(self) -> dict:
         return {
             "xgboost": {"available": self.xgb.available, "error": self.xgb.error, "threshold": getattr(self.xgb, "threshold", None),
-                        "trained_at": self.xgb.meta.get("trained_at")},
+                        "trained_at": self.xgb.meta.get("trained_at"), "languages": getattr(self.xgb, "languages", None)},
             "codebert": {"available": self.bert.available, "error": self.bert.error, "threshold": getattr(self.bert, "threshold", None)},
             "heuristic": {"available": self.heur is not None, "error": None if self.heur else "Heuristic engine disabled by configuration.",
                           "threshold": HeuristicDetector.threshold},
         }
 
     def predict(self, code: str, lang: str, explain: bool = True) -> dict:
+        """One engine decides the verdict; the others are shown for reference only.
+
+        Verdict engine, in order of preference: XGBoost (if trained on this language) -> CodeBERT -> heuristic.
+        Scores are never averaged: each trained model's threshold was chosen on its own validation scores to cap the
+        false-positive rate, and that guarantee does not carry over to an average of scores or of thresholds.
+        """
         xgb_det, bert, heur = self.xgb, self.bert, self.heur
-        if not (xgb_det.available or bert.available or heur):
-            return {"status": "model_unavailable", "probability": None, "label": None, "models": {},
-                    "message": xgb_det.error or bert.error}
+        use_xgb = xgb_det.supports(lang)
+        skipped: dict[str, str] = {}
+        if xgb_det.available and not use_xgb:
+            skipped["xgboost"] = f"trained only on {', '.join(xgb_det.languages)}; not used for {lang}"
+        candidates = [(n, d) for n, d, ok in (("xgboost", xgb_det, use_xgb), ("codebert", bert, bert.available),
+                                              ("heuristic", heur, heur is not None)) if ok]
+        if not candidates:
+            msg = xgb_det.error or bert.error
+            if xgb_det.available:
+                msg = f"The XGBoost model was trained only on {', '.join(xgb_det.languages)} code and no other engine is enabled."
+            return {"status": "model_unavailable", "probability": None, "label": None, "models": {}, "message": msg}
+
+        verdict_name, verdict_det = candidates[0]
         models: dict[str, dict] = {}
-        parts: list[tuple[float, float, float]] = []  # (prob, weight, threshold)
-        trained = xgb_det.available or bert.available
-        if xgb_det.available:
-            p = xgb_det.proba(code, lang)
-            models["xgboost"] = {"probability": round(p, 4), "threshold": xgb_det.threshold}
-            parts.append((p, self.w_xgb, xgb_det.threshold))
-        if bert.available:
-            p = bert.proba(code, lang)
-            models["codebert"] = {"probability": round(p, 4), "threshold": bert.threshold}
-            parts.append((p, self.w_bert, bert.threshold))
-        evidence = 1.0
-        if heur:
-            p = heur.proba(code, lang)
-            evidence = heur.evidence(code, lang)
-            models["heuristic"] = {"probability": round(p, 4), "threshold": heur.threshold}
-            parts.append((p, self.w_heur if trained else 1.0, heur.threshold))
-        wsum = sum(w for _, w, _ in parts) or 1.0
-        prob = sum(p * w for p, w, _ in parts) / wsum
-        thr = sum(t * w for _, w, t in parts) / wsum
+        for name, det in candidates:
+            p = det.proba(code, lang)
+            models[name] = {"probability": round(p, 4), "threshold": det.threshold,
+                            "role": "verdict" if name == verdict_name else "reference"}
+        prob, thr = models[verdict_name]["probability"], verdict_det.threshold
+
+        # Short snippets carry little evidence, whichever engine decides: confidence stays low below ~15 lines.
+        nonblank = sum(1 for ln in code.splitlines() if ln.strip())
+        evidence = min(1.0, max(0.25, nonblank / 30))
         margin = abs(prob - thr)
         confidence = "high" if margin >= 0.3 and evidence >= 0.8 else "medium" if margin >= 0.15 and evidence >= 0.5 else "low"
-        engine = "ensemble" if len(parts) > 1 else next(iter(models))
+
+        if verdict_name != "heuristic":
+            message = "" if len(models) == 1 else f"Verdict from {verdict_name}; other engines are shown for reference only."
+        elif skipped:
+            message = f"Heuristic stylometry only: the XGBoost model was trained only on {', '.join(xgb_det.languages)} code."
+        else:
+            message = "Heuristic stylometry only (no trained model loaded). Train XGBoost for a data-driven score."
         result = {"status": "ok", "probability": round(prob, 4), "threshold": round(thr, 4), "label": "ai" if prob >= thr else "human",
-                  "confidence": confidence, "engine": engine, "models": models, "top_features": [], "blocks": [],
-                  "message": "" if trained else "Heuristic stylometry only (no trained model loaded). Train XGBoost for a data-driven score."}
+                  "confidence": confidence, "engine": verdict_name, "engines_used": list(models), "engines_skipped": skipped,
+                  "models": models, "top_features": [], "blocks": [], "message": message}
         if explain:
-            explainer = xgb_det if xgb_det.available else heur
-            if explainer is not None:
-                result["top_features"] = explainer.explain(code, lang)
+            # Explanations describe the engine that made the verdict (CodeBERT has no feature-level explanation).
+            if verdict_name in ("xgboost", "heuristic"):
+                result["top_features"] = verdict_det.explain(code, lang)
             if len(code) <= MAX_EXPLAIN_CHARS:
-                # Attribution uses the cheapest available engine so large files stay responsive.
-                fn = xgb_det.proba if xgb_det.available else heur.proba if heur else bert.proba
+                fn = verdict_det.proba
                 result["blocks"] = occlusion_blocks(code, lang, lambda c: fn(c, lang), fn(code, lang))
         return result

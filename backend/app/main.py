@@ -34,6 +34,31 @@ _SPA_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inl
             "font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; worker-src 'self' blob:; "
             "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 _RATE_LIMITED = ("/api/v1/analyze", "/api/v1/jobs", "/api/v1/train", "/api/v1/benchmark")
+_STATE_CHANGING = ("POST", "PUT", "PATCH", "DELETE")
+_LOOPBACK = {"localhost", "127.0.0.1", "[::1]"}
+
+
+def _origin_allowed(origin: str | None, host: str | None, scheme: str, allowed: list[str]) -> bool:
+    """CSRF guard for state-changing API calls.
+
+    CORS alone does not stop another website from *sending* a form POST to this API (it only hides the response),
+    so the request would still run. Browsers always attach an Origin header to cross-site POSTs, so we check it:
+
+    * no Origin header -> not a cross-site browser request (curl, scripts, tests): allowed;
+    * Origin in the configured allow list (CODEGUARD_CORS_ORIGINS): allowed;
+    * same origin as this server on a loopback host, e.g. the built UI served by `start.bat 8080` or the Vite proxy:
+      allowed. Same-origin is only trusted on localhost so a DNS-rebinding site (evil.com resolving to 127.0.0.1)
+      cannot pass by sending a matching Host header.
+    """
+    if origin is None:
+        return True
+    origin = origin.rstrip("/")
+    if origin in allowed:
+        return True
+    if host and origin == f"{scheme}://{host}":
+        hostname = host.rsplit(":", 1)[0] if not host.endswith("]") else host
+        return hostname.lower() in _LOOPBACK
+    return False
 
 
 class _RateLimiter:
@@ -93,6 +118,10 @@ def create_app(database_url: str | None = None) -> FastAPI:
     @app.middleware("http")
     async def guard(request: Request, call_next):
         path = request.url.path
+        if request.method in _STATE_CHANGING and path.startswith("/api") and not _origin_allowed(
+                request.headers.get("origin"), request.headers.get("host"), request.url.scheme, settings.cors_list):
+            return JSONResponse({"detail": "Cross-origin request blocked: this Origin is not in CODEGUARD_CORS_ORIGINS."},
+                                status_code=403)
         if request.method in ("POST", "PUT", "PATCH"):
             try:
                 length = int(request.headers.get("content-length") or 0)

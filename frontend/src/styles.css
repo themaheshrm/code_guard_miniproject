@@ -306,6 +306,7 @@ a.tag:hover { color: var(--accent); }
 .toggle { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); cursor: pointer; user-select: none; }
 .toggle.on { color: var(--text-2); }
 .toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.toggle .x { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; color: var(--muted); } .toggle .x:hover { background: var(--surface-3); color: var(--text); }
 .toggle .sw { position: relative; width: 28px; height: 16px; border-radius: 99px; background: var(--surface-3); border: 1px solid var(--line-2); transition: background .2s; }
 .toggle .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); transition: transform .2s var(--ease), background .2s; }
 .toggle.on .sw { background: var(--accent); border-color: var(--accent); } .toggle.on .sw::after { transform: translateX(12px); background: #fff; }

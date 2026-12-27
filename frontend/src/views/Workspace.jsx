@@ -26,6 +26,7 @@ export default function Workspace({ ws, setWs, job, setJob, theme, go, health })
   const [renaming, setRenaming] = useState(null);
   const [comparing, setComparing] = useState(null);
   const [tab, setTab] = useState("overview");
+  const [starter, setStarter] = useState([]); // instructor template files, excluded from plagiarism matching
   const edRef = useRef(null), monRef = useRef(null), runRef = useRef(null);
   const [ready, setReady] = useState(false);
   const rep = job.report;
@@ -76,11 +77,10 @@ export default function Workspace({ ws, setWs, job, setJob, theme, go, health })
     return { ...s, files: f.length ? f : [{ name: "submission_1.py", code: "" }], active: Math.max(0, Math.min(s.active >= i ? s.active - 1 : s.active, f.length - 1)) };
   });
 
-  async function readFiles(list) {
-    const picked = [...list];
+  async function readText(list) {
     const skipped = [];
     const items = [];
-    for (const f of picked) {
+    for (const f of [...list]) {
       if (!isSupported(f.name)) { skipped.push(`${f.name} (unsupported type)`); continue; }
       if (f.size > MAX_BYTES) { skipped.push(`${f.name} (over 500 KB)`); continue; }
       const code = await f.text();
@@ -88,6 +88,16 @@ export default function Workspace({ ws, setWs, job, setJob, theme, go, health })
       if (code.trim()) items.push({ name: f.name, code: code.replace(/\r\n/g, "\n") });
     }
     if (skipped.length) toast.info(`Skipped ${skipped.length} file(s): ${skipped.slice(0, 3).join(", ")}${skipped.length > 3 ? "…" : ""}`);
+    return items;
+  }
+
+  async function readStarter(list) {
+    const items = (await readText(list)).slice(0, 20);
+    if (items.length) { setStarter(items); toast.success(`Starter code set: ${items.map((f) => f.name).join(", ")}`); }
+  }
+
+  async function readFiles(list) {
+    const items = await readText(list);
     if (!items.length) return;
     setWs((s) => {
       const keep = s.files.filter((f) => f.code.trim());
@@ -113,7 +123,8 @@ export default function Workspace({ ws, setWs, job, setJob, theme, go, health })
     setJob({ status: "queued", report: job.report, error: null, ranCode: job.ranCode || {} });
     setSelPair(null);
     try {
-      const done = await api.run(payload, options, title, (status) => setJob((j) => ({ ...j, status })));
+      const starterFiles = options.run_plagiarism ? starter.map((f) => ({ name: f.name, code: f.code, language: langOf(f.name) })) : [];
+      const done = await api.run(payload, options, title, (status) => setJob((j) => ({ ...j, status })), starterFiles);
       setJob({ status: "done", report: done.result, error: null, id: done.id, ranCode: Object.fromEntries(payload.map((f) => [f.name, f.code])) });
       const s = done.result.summary;
       toast.success(`Analyzed ${s.n_files} file${s.n_files > 1 ? "s" : ""} in ${Math.round(done.result.duration_ms)} ms.`);
@@ -188,6 +199,17 @@ export default function Workspace({ ws, setWs, job, setJob, theme, go, health })
                 <span className="sw" aria-hidden />{Icon && <Icon size={13} aria-hidden />}{l}
               </label>
             ))}
+            {starter.length ? (
+              <span className="toggle on" title={`Excluded from plagiarism matching: ${starter.map((f) => f.name).join(", ")}`}>
+                <FileUp size={13} aria-hidden />Starter: {starter.length === 1 ? starter[0].name : `${starter.length} files`}
+                <button className="x" aria-label="Remove starter code" onClick={() => setStarter([])}><X size={12} /></button>
+              </span>
+            ) : (
+              <label className="toggle" title="Instructor template code: shared lines are not counted as plagiarism">
+                <FileUp size={13} aria-hidden />Starter code…
+                <input type="file" multiple hidden accept={ACCEPT} onChange={(e) => { readStarter(e.target.files); e.target.value = ""; }} />
+              </label>
+            )}
           </div>
           <Button variant="primary" icon={Play} loading={busy} disabled={!nonEmpty || health === false} onClick={run} title="Ctrl + Enter">
             {busy ? (job.status === "queued" ? "Queued…" : "Analyzing…") : `Analyze ${nonEmpty > 1 ? `${nonEmpty} files` : "code"}`}

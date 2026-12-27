@@ -57,8 +57,8 @@ export const api = {
   metrics: () => req("/api/v1/metrics"),
   reloadModels: () => req("/api/v1/models/reload", { method: "POST" }),
   task: (id) => req(`/api/v1/tasks/${id}`),
-  async run(files, options, title, onStatus) {
-    const { id } = await req("/api/v1/jobs", json({ files, options, title: title || null }));
+  async run(files, options, title, onStatus, starterFiles = []) {
+    const { id } = await req("/api/v1/jobs", json({ files, options, title: title || null, starter_files: starterFiles }));
     return poll(() => api.job(id), onStatus);
   },
   async train(file, maxFpr, onStatus) {
