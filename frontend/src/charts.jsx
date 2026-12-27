@@ -1,14 +1,15 @@
 import { createContext, useContext } from "react";
 import { pct } from "./lib.js";
 
-// Validated reference palette (dataviz skill): categorical slots stepped per theme, status colors reserved.
+// Chart palette matching tokens.css: ink shades for data series, pen red for flags, green for clear, amber for
+// "Attention". Series are also told apart by legend labels, never by colour alone.
 const PALETTE = {
-  dark: { ai: "#9887ef", sim: "#d28e05", sec: "#eb6263", s1: "#338ced", s2: "#e76624", s3: "#00a888",
-    good: "#0aac23", warn: "#d28e05", bad: "#eb6263", crit: "#ff8a8a", grid: "rgba(255,255,255,.06)", axis: "#7d869b", surface: "#12151c",
-    heatLo: [24, 28, 37], heatHi: [210, 142, 5] },
-  light: { ai: "#6a4ce2", sim: "#f2a600", sec: "#ec4647", s1: "#257de0", s2: "#f47230", s3: "#00b894",
-    good: "#008a17", warn: "#c98600", bad: "#d93536", crit: "#a31d1e", grid: "rgba(16,24,40,.07)", axis: "#6b7385", surface: "#ffffff",
-    heatLo: [240, 242, 247], heatHi: [214, 132, 0] },
+  dark: { ai: "#ede6d6", sim: "#a69e8f", sec: "#ee7468", s1: "#cfc7b6", s2: "#8f877a", s3: "#8f877a",
+    good: "#86be8c", warn: "#e3a548", bad: "#ee7468", crit: "#ff9d92", grid: "rgba(237,230,214,.08)", axis: "#a69e8f", surface: "#211f1b",
+    onStrong: "#1b1a17", heatLo: [36, 34, 30], heatHi: [238, 116, 104] },
+  light: { ai: "#1c1a17", sim: "#6b6458", sec: "#b3261e", s1: "#4a453d", s2: "#8f8576", s3: "#8f8576",
+    good: "#2e6b39", warn: "#8a5300", bad: "#b3261e", crit: "#7f1a14", grid: "rgba(28,26,23,.08)", axis: "#6b6458", surface: "#fbf8f2",
+    onStrong: "#fbf8f2", heatLo: [238, 230, 214], heatHi: [179, 38, 30] },
 };
 
 export const ThemeCtx = createContext("dark");
@@ -56,7 +57,7 @@ export function Heatmap({ names, matrix, languages, onSelect, selected, threshol
             return (
               <button key={`${i}-${j}`} className={`cell${active ? " on" : ""}${v >= threshold && i !== j ? " flag" : ""}`} disabled={i === j || cross}
                 title={i === j ? a : cross ? "Different languages — not compared" : `${a} ↔ ${b}: ${pct(v)}`}
-                style={{ background: i === j || cross ? undefined : heatColor(v, c), color: strong ? "#fff" : undefined }}
+                style={{ background: i === j || cross ? undefined : heatColor(v, c), color: strong ? c.onStrong : undefined }}
                 onClick={() => onSelect?.(i < j ? [a, b] : [b, a])}>
                 {i === j ? "" : cross ? "·" : Math.round(v * 100)}
               </button>

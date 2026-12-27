@@ -30,8 +30,9 @@ _SECURITY_HEADERS = {
     "Cross-Origin-Opener-Policy": "same-origin",
 }
 # Applied to the served single-page app (not to /docs, which loads Swagger UI from a CDN).
-_SPA_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-            "font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; worker-src 'self' blob:; "
+# Fonts are bundled with the UI (frontend/src/fonts.css), so no font CDN is allowed.
+_SPA_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "font-src 'self' data:; img-src 'self' data: blob:; worker-src 'self' blob:; "
             "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 _RATE_LIMITED = ("/api/v1/analyze", "/api/v1/jobs", "/api/v1/train", "/api/v1/benchmark")
 _STATE_CHANGING = ("POST", "PUT", "PATCH", "DELETE")

@@ -1,0 +1,21 @@
+/* Design tokens for the "marked-up review" look. Every text colour meets WCAG AA (4.5:1) on --paper, --sheet and
+   --margin in its theme. One red (flags), one green (clear), amber only for the "Attention" verdict. */
+:root, :root[data-theme="light"] {
+  --paper: #f6f1e7; --sheet: #fbf8f2; --margin: #eee6d6;
+  --rule: #ddd3c1; --rule-2: #cbbfa9;
+  --ink: #1c1a17; --ink-2: #4a453d; --ink-3: #6b6458;
+  --pen: #b3261e; --pen-tint: rgba(179, 38, 30, .075); --pen-line: rgba(179, 38, 30, .78);
+  --clear: #2e6b39; --clear-tint: rgba(46, 107, 57, .09);
+  --amber: #8a5300; --amber-tint: rgba(138, 83, 0, .1);
+  --f-head: "Fraunces", Georgia, "Times New Roman", serif;
+  --f-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+:root[data-theme="dark"] {
+  --paper: #1b1a17; --sheet: #211f1b; --margin: #24221e;
+  --rule: rgba(237, 230, 214, .12); --rule-2: rgba(237, 230, 214, .22);
+  --ink: #ede6d6; --ink-2: #cfc7b6; --ink-3: #a69e8f;
+  --pen: #ee7468; --pen-tint: rgba(238, 116, 104, .1); --pen-line: rgba(238, 116, 104, .8);
+  --clear: #86be8c; --clear-tint: rgba(134, 190, 140, .1);
+  --amber: #e3a548; --amber-tint: rgba(227, 165, 72, .12);
+}

@@ -254,10 +254,6 @@ class AIDetector:
         self._load()
         return self.status()
 
-    @property
-    def trained_available(self) -> bool:
-        return self.xgb.available or self.bert.available
-
     def status(self) -> dict:
         return {
             "xgboost": {"available": self.xgb.available, "error": self.xgb.error, "threshold": getattr(self.xgb, "threshold", None),

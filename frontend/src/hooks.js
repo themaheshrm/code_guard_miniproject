@@ -34,7 +34,8 @@ export function useLocal(key, initial) {
 }
 
 export function useTheme() {
-  const [theme, setTheme] = useLocal("cg.theme", "dark");
+  // First visit follows the system setting; after that the saved choice wins.
+  const [theme, setTheme] = useLocal("cg.theme", () => (window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   return [theme, () => setTheme((t) => (t === "dark" ? "light" : "dark"))];
 }

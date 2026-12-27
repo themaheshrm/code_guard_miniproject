@@ -47,7 +47,7 @@ export default function Workspace({ ws, setWs, job, setJob, theme, go, health })
     const max = ed.getModel()?.getLineCount() || 1;
     const mk = (s, e, cls, msg) => ({ range: new monaco.Range(Math.min(s, max), 1, Math.min(e, max), 1),
       options: { isWholeLine: true, linesDecorationsClassName: cls, className: `${cls}-bg`, hoverMessage: { value: msg },
-        overviewRuler: { color: cls === "cg-bar-ai" ? "#9887ef" : cls === "cg-bar-sim" ? "#d28e05" : "#eb6263", position: 4 } } });
+        overviewRuler: { color: cls === "cg-bar-ai" ? "#4a453d" : cls === "cg-bar-sim" ? "#8f8576" : "#c4473c", position: 4 } } });
     const d = [];
     if (layers.ai && fileRep.ai?.blocks) for (const b of fileRep.ai.blocks) if (b.contribution > 0.02) d.push(mk(b.start, b.end, "cg-bar-ai", `**AI attribution** +${b.contribution.toFixed(2)} — \`${b.name}\``));
     if (layers.sim) for (const p of pairsFor(rep, file.name, selPair)) {
