@@ -3,7 +3,8 @@
 Three engines. Exactly one decides the verdict (XGBoost if trained on the file's language, else CodeBERT, else the
 heuristic); the others are reported for reference only:
 
-* **XGBoost** on 45 stylometric features (``ml/train_xgboost.py``) — trained model, optional.
+* **XGBoost** on stylometric features (``ml/train_xgboost.py``) — trained model, optional. For Python, comments and
+  docstrings are stripped before its features are computed (``core/strip.py``), in training and prediction alike.
 * **CodeBERT** fine-tuned classifier (``ml/train_codebert.py``) — trained model, optional (needs torch).
 * **Heuristic stylometry** — a transparent, always-available scorer built from well-documented signals of
   LLM-written code (dense docstrings/comments, type hints, long descriptive identifiers, perfectly uniform
@@ -23,7 +24,7 @@ from typing import Callable
 
 import numpy as np
 
-from ..core.features import FEATURE_NAMES, extract_features, feature_vector
+from ..core.features import FEATURE_NAMES, extract_features, model_features
 from ..core.parsing import build_ast, functions, lex
 
 MAX_EXPLAIN_CHARS = 80_000  # occlusion re-scores the file once per block; skip it for huge inputs
@@ -48,9 +49,14 @@ class XGBDetector:
         except Exception as e:  # corrupt artefact must not take the API down
             self.error = f"XGBoost model could not be loaded: {e}"
             return
-        if self.meta.get("feature_names") != FEATURE_NAMES:
+        # The model may use a subset of FEATURE_NAMES (features constant in training are dropped); any unknown name
+        # means it was trained with a different feature extractor.
+        self.names: list[str] = list(self.meta.get("feature_names") or [])
+        if not self.names or not set(self.names) <= set(FEATURE_NAMES):
             self.error = "Model was trained with a different feature set; retrain."
             return
+        # Whether comments and docstrings were stripped before feature extraction in training; prediction must match.
+        self.strip = bool(self.meta.get("strip_comments", False))
         self.threshold = float(self.meta.get("threshold", 0.5))
         # Languages seen in training. Features of other languages were never learned, so the model is not used on them.
         # (Artefacts written before this field existed carry no list; they keep the old behaviour of scoring everything.)
@@ -61,15 +67,15 @@ class XGBDetector:
         return self.available and (self.languages is None or lang in self.languages)
 
     def proba(self, code: str, lang: str) -> float:
-        d = self._xgb.DMatrix(np.array([feature_vector(code, lang)]), feature_names=FEATURE_NAMES)
+        d = self._xgb.DMatrix(np.array([model_features(code, lang, self.strip, self.names)]), feature_names=self.names)
         return float(self.booster.predict(d)[0])
 
     def explain(self, code: str, lang: str, top: int = 8) -> list[dict]:
-        vec = feature_vector(code, lang)
-        d = self._xgb.DMatrix(np.array([vec]), feature_names=FEATURE_NAMES)
+        vec = model_features(code, lang, self.strip, self.names)
+        d = self._xgb.DMatrix(np.array([vec]), feature_names=self.names)
         contrib = self.booster.predict(d, pred_contribs=True)[0][:-1]
         order = np.argsort(-np.abs(contrib))[:top]
-        return [{"feature": FEATURE_NAMES[i], "label": FEATURE_LABELS.get(FEATURE_NAMES[i], FEATURE_NAMES[i]),
+        return [{"feature": self.names[i], "label": FEATURE_LABELS.get(self.names[i], self.names[i]),
                  "value": round(vec[i], 4), "contribution": round(float(contrib[i]), 4),
                  "direction": "ai" if contrib[i] > 0 else "human"} for i in order]
 

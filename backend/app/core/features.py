@@ -7,6 +7,7 @@ import statistics
 from collections import Counter
 
 from .parsing import Token, ast_stats, build_ast, functions, lex, normalize
+from .strip import strip_comments
 
 _SNAKE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)+$")
 _CAMEL = re.compile(r"^[a-z]+([A-Z][a-z0-9]*)+$")
@@ -161,3 +162,12 @@ def extract_features(code: str, lang: str) -> dict[str, float]:
 def feature_vector(code: str, lang: str) -> list[float]:
     d = extract_features(code, lang)
     return [d[k] for k in FEATURE_NAMES]
+
+
+def model_features(code: str, lang: str, strip: bool, names: list[str] | None = None) -> list[float]:
+    """Input of the trained XGBoost model. Training and prediction both go through here, so the same stripping and
+    the same feature subset apply to both. `strip` removes comments and docstrings first (see core/strip.py)."""
+    if strip:
+        code = strip_comments(code, lang)
+    d = extract_features(code, lang)
+    return [d[k] for k in (names or FEATURE_NAMES)]
