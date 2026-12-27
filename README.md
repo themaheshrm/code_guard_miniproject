@@ -2,8 +2,8 @@
 
 CodeGuard runs one analysis that answers three questions about source code:
 
-1. **Was it AI-generated?** It uses an ensemble of an explainable stylometric heuristic, an XGBoost model over 45 features and an optional fine-tuned CodeBERT. It also attributes the score to individual blocks of code.
-2. **Was it copied?** It uses k-gram winnowing on normalized tokens and AST-subtree matching. Matches survive identifier renaming, statement reordering, comment edits and dead-code insertion. The output includes a batch heatmap, clusters, a side-by-side compare view and an opt-in reference corpus.
+1. **Was it AI-generated?** One engine gives the verdict: an XGBoost model over 45 stylometric features when it was trained on the file's language, otherwise an optional fine-tuned CodeBERT, otherwise an explainable stylometric heuristic. The other engines' scores are shown for reference only. It also attributes the score to individual blocks of code.
+2. **Was it copied?** It uses k-gram winnowing on normalized tokens and AST-subtree matching. Matches survive identifier renaming, statement reordering, comment edits and dead-code insertion. Instructor **starter code** can be excluded from matching. The output includes a batch heatmap, clusters, a side-by-side compare view and an opt-in reference corpus.
 3. **Is it insecure?** It applies 50 CWE- and OWASP-tagged static rules, each with a concrete fix. An optional fine-tuned classifier can add function-level checks.
 
 It supports Python, Java, C, C++ and JavaScript. The stack is FastAPI, SQLite, React 18, Monaco and Recharts.
@@ -17,13 +17,13 @@ code_guard_miniproject/
 │   │   ├── config.py · db.py · schemas.py
 │   │   ├── core/parsing.py    # lexer, normaliser, AST (stdlib ast + tree-sitter)
 │   │   ├── core/features.py   # 45 stylometric features
-│   │   ├── detectors/ai_detector.py    # heuristic + XGBoost + CodeBERT ensemble, occlusion attribution
+│   │   ├── detectors/ai_detector.py    # XGBoost / CodeBERT / heuristic (one decides), occlusion attribution
 │   │   ├── detectors/plagiarism.py     # winnowing + AST subtree matching, clusters
 │   │   ├── detectors/vulnerability.py  # comment-aware rule engine (+ optional model)
 │   │   ├── services/analysis.py · services/jobs.py   # orchestration, job queue, background tasks
 │   │   └── api/routes.py      # REST API (/api/v1)
 │   ├── ml/                    # dataset building, training, evaluation scripts
-│   └── tests/                 # 67 pytest tests
+│   └── tests/                 # 80 pytest tests
 └── frontend/                  # Vite + React: Dashboard, Analyze, Reports, Models, Rules
 ```
 
@@ -50,7 +50,7 @@ npm --version
 ### 2. Get the code
 
 ```bat
-git clone https://github.com/themaheshrm/code_guard_miniproject.git
+git clone https://github.com/maheshMadiwalar18/code_guard_miniproject.git
 cd code_guard_miniproject
 ```
 
@@ -104,7 +104,7 @@ cd backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1          # if blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 pip install -r requirements-dev.txt
-python -m pytest                       # 67 tests
+python -m pytest                       # 80 tests
 uvicorn app.main:app --port 8000       # API (+ UI if frontend\dist exists)
 
 # frontend (second terminal)
@@ -146,7 +146,23 @@ Light and dark themes are available (the sun/moon button), and the layout adapts
 
 When no trained model is present, the **heuristic stylometry** engine gives an explainable estimate from 15 signals. These include comment and docstring density, type-hint coverage, identifier length, single-letter names, spacing and blank-line uniformity, naming consistency, main guards and defensive error handling. Its decision threshold is 60%, and every result is labelled with the engine that produced it.
 
-The heuristic has a known limit: polished, heavily documented human code (for example library code) also scores high. In a check against 120 Python standard-library functions, most scored above 50%. For a data-driven score, train XGBoost on a real labelled dataset (Models page, or the scripts below). The heuristic then drops to a 20% ensemble weight.
+The heuristic has a known limit: polished, heavily documented human code (for example library code) also scores high. In a check against 120 Python standard-library functions, most scored above 50%. For a data-driven score, train XGBoost on a real labelled dataset (Models page, or the scripts below).
+
+### Which engine decides the verdict
+
+Scores are **never averaged**. Exactly one engine decides, in this order:
+
+1. **XGBoost**, if the trained model covers the file's language (the languages it was trained on are saved with it; other languages skip it).
+2. **CodeBERT**, if a fine-tuned model is loaded.
+3. **Heuristic stylometry** otherwise.
+
+The verdict uses that engine's own probability and its own threshold. A trained model's threshold is chosen on its validation split so that the false-positive rate there is at most the cap (5% by default). Averaging scores or thresholds of several engines would break that guarantee, and the two models are trained by separate scripts, so no shared validation scores exist to calibrate a combined threshold. XGBoost is preferred over CodeBERT because it is the model this project trains and evaluates end to end. Once a trained model decides, the heuristic (and CodeBERT, if XGBoost decides) is shown as **reference only** and does not change the verdict. The FPR cap holds on validation data only; it is not a guarantee on new code.
+
+Confidence is *low* for short files (under about 15 non-blank lines) whichever engine decides, because short code carries little stylistic evidence.
+
+### Starter code
+
+On the Analyze page, **Starter code…** takes the instructor's template file(s). Before submissions are compared, every token fingerprint and AST block that also occurs in the starter is removed, so students who only kept the template are not flagged, while code they copied from each other still matches. The starter files themselves are not analyzed or stored. Through the API, send them as `starter_files` (JSON) or `starter` (multipart upload).
 
 ---
 
@@ -175,7 +191,7 @@ Each dataset row is one JSON object: `{"code": "...", "label": 0|1, "language": 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/health` | Engine status, parsers, counts, limits |
-| POST | `/analyze` | Synchronous analysis `{files:[{name,code,language?}], options, title?}` |
+| POST | `/analyze` | Synchronous analysis `{files:[{name,code,language?}], starter_files?, options, title?}` |
 | POST | `/jobs` · `/jobs/upload` | Asynchronous analysis (JSON or multipart); poll `GET /jobs/{id}` |
 | GET | `/analyses?q=&status=&limit=&offset=` | History |
 | GET | `/analyses/{id}/export` | Download the report as JSON |
@@ -191,6 +207,7 @@ Each dataset row is one JSON object: `{"code": "...", "label": 0|1, "language": 
 - Submitted code is **only parsed, never executed**.
 - Source code is stored only when **Save to corpus** is on. Reports keep scores plus short snippets of flagged lines; delete them from Reports at any time.
 - The server enforces per-file (500 KB), per-batch (100 files) and per-request (25 MB) limits, rejects binary uploads, and rate-limits analysis and training calls (120/min per IP).
+- State-changing API calls (POST, PUT, PATCH, DELETE) from another website are refused with 403. A browser request is accepted only if its `Origin` is in `CODEGUARD_CORS_ORIGINS` or is this same server on localhost (so the UI still works on a custom port). Requests without an `Origin` header, such as curl or scripts, are not affected.
 - Responses carry security headers (`nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`). The UI ships with a strict Content-Security-Policy, and Monaco is bundled locally, so no CDN is needed and the editor works offline.
 - File names are stripped of paths. Windows line endings are normalized, so line numbers match. Unhandled errors return a generic message; details are logged server-side.
 
@@ -198,7 +215,7 @@ Every limit is configurable through `CODEGUARD_*` variables (see `.env.example`)
 
 ## Verification status
 
-- **67 backend tests pass.** They cover:
+- **80 backend tests pass.** They cover:
   - parsing in 5 languages and the stylometric features;
   - plagiarism under each obfuscation;
   - vulnerability rules, including regression tests for earlier false positives (`model.eval()`, `regex.exec()`, docstrings, block comments, `shell=True` in unrelated calls);

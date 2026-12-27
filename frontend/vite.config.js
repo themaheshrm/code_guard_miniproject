@@ -1,10 +1,14 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
+// changeOrigin: false keeps the browser's Host header, so the API's same-origin check (CSRF guard in app/main.py)
+// accepts the dev UI on whatever port Vite picks (5173, 5174, ...).
+const apiProxy = { "/api": { target: process.env.VITE_PROXY_TARGET || "http://127.0.0.1:8000", changeOrigin: false } };
+
 export default defineConfig({
   plugins: [react()],
-  server: { port: 5173, host: "127.0.0.1", proxy: { "/api": process.env.VITE_PROXY_TARGET || "http://127.0.0.1:8000" } },
-  preview: { port: 4173, proxy: { "/api": process.env.VITE_PROXY_TARGET || "http://127.0.0.1:8000" } },
+  server: { port: 5173, host: "127.0.0.1", proxy: apiProxy },
+  preview: { port: 4173, proxy: apiProxy },
   worker: { format: "es" },
   build: {
     chunkSizeWarningLimit: 4000,

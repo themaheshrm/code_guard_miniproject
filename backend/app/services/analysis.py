@@ -12,7 +12,7 @@ from ..config import Settings
 from ..core.parsing import detect_language
 from ..db import Analysis, Submission, session
 from ..detectors.ai_detector import AIDetector
-from ..detectors.plagiarism import Fingerprint, PlagiarismConfig, build_fingerprint, clusters, compare
+from ..detectors.plagiarism import Fingerprint, PlagiarismConfig, build_fingerprint, clusters, compare, exclude_starter
 from ..detectors.vulnerability import VulnModel, analyze_vulnerabilities
 from ..schemas import AnalyzeRequest
 
@@ -33,8 +33,7 @@ class Engine:
 
 
 def build_engine(settings: Settings) -> Engine:
-    ai = AIDetector(settings.artifacts_dir, settings.ai_weight_xgb, settings.ai_weight_codebert, settings.enable_codebert,
-                    settings.enable_heuristic, settings.ai_weight_heuristic)
+    ai = AIDetector(settings.artifacts_dir, settings.enable_codebert, settings.enable_heuristic)
     vuln = VulnModel(settings.artifacts_dir / "codebert_vuln") if settings.enable_vuln_model else None
     return Engine(settings, ai, vuln)
 
@@ -123,11 +122,16 @@ def run_analysis(engine: Engine, req: AnalyzeRequest, analysis_id: str | None = 
     plag: dict | None = None
     max_sim: dict[str, float] = {}
     if opts.run_plagiarism:
-        plag = _plagiarism(fps, cfg)
+        # Starter code: compare fingerprints with the template's tokens/subtrees removed. `fps` itself stays complete
+        # because it is what gets saved to the corpus.
+        starters = [build_fingerprint(s.name, s.code, detect_language(s.name, s.code, s.language), cfg) for s in req.starter_files]
+        cmp_fps = [exclude_starter(fp, starters) for fp in fps] if starters else fps
+        plag = _plagiarism(cmp_fps, cfg)
         for p in plag["pairs"]:
             for n in (p["a"], p["b"]):
                 max_sim[n] = max(max_sim.get(n, 0.0), p["score"])
         plag["threshold"] = cfg.threshold
+        plag["starter_files"] = [s.name for s in starters]
         if opts.compare_corpus:
             langs = {fp.language for fp in fps}
             with session() as db:
@@ -135,9 +139,10 @@ def run_analysis(engine: Engine, req: AnalyzeRequest, analysis_id: str | None = 
                 if analysis_id:
                     q = q.where(Submission.analysis_id != analysis_id)
                 corpus = db.scalars(q.order_by(Submission.created_at.desc()).limit(2000)).all()
-                ref_fps = [(c.name, c.id, c.analysis_id, Fingerprint.from_dict(c.fingerprint)) for c in corpus]
+                ref_fps = [(c.name, c.id, c.analysis_id, exclude_starter(Fingerprint.from_dict(c.fingerprint), starters))
+                           for c in corpus]
             corpus_hits = []
-            for fp in fps:
+            for fp in cmp_fps:
                 for ref_name, ref_id, ref_aid, rf in ref_fps:
                     if rf.language != fp.language:
                         continue

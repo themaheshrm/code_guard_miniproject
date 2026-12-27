@@ -83,7 +83,7 @@ function AiTab({ f, reveal }) {
       {ai.message && <div className="note info"><Info size={14} aria-hidden /><span>{ai.message}</span></div>}
       <div className="engines">
         {Object.entries(ai.models).map(([k, x]) => (
-          <div key={k} className="eng-row"><span>{ENGINE[k] || k}</span><Meter value={x.probability} threshold={x.threshold} color={c.ai} label={`${k} probability`} /><b>{pct(x.probability)}</b></div>
+          <div key={k} className="eng-row"><span>{ENGINE[k] || k}{x.role === "reference" && <small className="muted"> (reference only)</small>}</span><Meter value={x.probability} threshold={x.threshold} color={c.ai} label={`${k} probability`} /><b>{pct(x.probability)}</b></div>
         ))}
       </div>
       {feat.length > 0 && (

@@ -34,7 +34,7 @@ def test_xgboost_training_and_inference_roundtrip(pair_rows, tmp_path):
     metrics = train(pair_rows, tmp_path, quiet=True)
     assert metrics["test"]["roc_auc"] > 0.9 and metrics["feature_importance"] and metrics["by_length"]
     assert json.loads((tmp_path / "xgb_ai_meta.json").read_text())["threshold"] > 0
-    det = AIDetector(tmp_path, 0.4, 0.6, enable_codebert=False)
+    det = AIDetector(tmp_path, enable_codebert=False)
     assert det.status()["xgboost"]["available"] and not det.status()["codebert"]["available"]
     from tests.conftest import synthetic_pair
 
@@ -45,14 +45,14 @@ def test_xgboost_training_and_inference_roundtrip(pair_rows, tmp_path):
 
 
 def test_detector_reports_unavailable_without_models(tmp_path):
-    r = AIDetector(tmp_path, 0.4, 0.6, enable_heuristic=False).predict("x = 1\n" * 10, "python")
+    r = AIDetector(tmp_path, enable_heuristic=False).predict("x = 1\n" * 10, "python")
     assert r["status"] == "model_unavailable" and r["probability"] is None
 
 
 def test_heuristic_engine_separates_styles_and_explains(tmp_path):
     from tests.conftest import synthetic_pair
 
-    det = AIDetector(tmp_path, 0.4, 0.6, enable_codebert=False)
+    det = AIDetector(tmp_path, enable_codebert=False)
     h, a = synthetic_pair(7)
     ph, pa = det.predict(h * 3, "python"), det.predict(a, "python")
     assert ph["engine"] == pa["engine"] == "heuristic"
@@ -61,7 +61,7 @@ def test_heuristic_engine_separates_styles_and_explains(tmp_path):
 
 
 def test_heuristic_handles_every_language(tmp_path):
-    det = AIDetector(tmp_path, 0.4, 0.6, enable_codebert=False)
+    det = AIDetector(tmp_path, enable_codebert=False)
     samples = {"java": "class A { int f(int x){ return x*2; } }", "c": "int main(){int a=1;return a;}",
                "cpp": "#include <iostream>\nint main(){std::cout<<1;}", "javascript": "function f(a){return a+1}\nconsole.log(f(2))"}
     for lang, code in samples.items():

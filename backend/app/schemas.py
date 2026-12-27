@@ -48,6 +48,8 @@ class Options(BaseModel):
 
 class AnalyzeRequest(BaseModel):
     files: list[FileIn] = Field(min_length=1)
+    # Instructor-provided starter/template code. Excluded from plagiarism matching; not analyzed or stored itself.
+    starter_files: list[FileIn] = Field(default_factory=list, max_length=20)
     options: Options = Options()
     title: Optional[str] = Field(default=None, max_length=200)
 
