@@ -128,36 +128,79 @@ def _make_caller(provider: str, model: str):
     return call
 
 
+def _reject_reason(code: str, language: str) -> str | None:
+    if not code.strip():
+        return "empty response"
+    if language == "python":
+        try:
+            ast.parse(code)
+        except SyntaxError as e:
+            return f"syntax error: {e.msg}"
+    return None
+
+
 def generate(a) -> None:
+    """Resumable: accepted samples go to --out, every attempt (ok / rejected / error) to <out>.log.jsonl.
+    On resume, ids already accepted or rejected are skipped; only call errors (timeouts, connection) are retried."""
+    import json
+    import statistics
+
     call = _make_caller(a.provider, a.model)
     problems: dict[str, dict] = {}
     for r in read_jsonl(a.human):
         problems.setdefault(r["group_id"], r)
+    log_path = Path(str(a.out) + ".log.jsonl")
     done = {r["id"] for r in read_jsonl(a.out)} if Path(a.out).exists() else set()
-    n_new = 0
+    if log_path.exists():
+        done |= {r["id"] for r in read_jsonl(log_path) if r["status"] == "rejected"}
+    counts: Counter = Counter()
+    seconds: list[float] = []
+
+    def log(entry: dict) -> None:
+        with open(log_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
     for pid, p in list(problems.items())[: a.max_problems]:
         for style, tmpl in PROMPT_STYLES.items():
             for temp in TEMPERATURES:
                 for rep in range(a.samples):
                     rid = _id(pid, a.model, style, str(temp), str(rep))
                     if rid in done:
+                        counts["skipped (already done)"] += 1
                         continue
                     prompt = tmpl.format(lang=_LANG_NAMES.get(p["language"], p["language"]), statement=p["statement"])
+                    base = {"id": rid, "group_id": pid, "model": a.model, "prompt_style": style, "temperature": temp}
+                    t0 = time.perf_counter()
                     try:
-                        code = extract_code(call(prompt, temp))
+                        raw = call(prompt, temp)
                     except Exception as e:
+                        dt = round(time.perf_counter() - t0, 2)
                         print(f"[warn] {pid} {style} {temp}: {e}", file=sys.stderr)
+                        log({**base, "status": "error", "reason": f"{type(e).__name__}: {e}"[:300], "seconds": dt})
+                        counts["error"] += 1
                         time.sleep(2)
                         continue
-                    if p["language"] == "python" and not valid_python(code):
+                    dt = round(time.perf_counter() - t0, 2)
+                    seconds.append(dt)
+                    code = extract_code(raw)
+                    reason = _reject_reason(code, p["language"])
+                    if reason:
+                        log({**base, "status": "rejected", "reason": reason, "seconds": dt, "raw": raw[:4000]})
+                        counts[f"rejected: {reason.split(':')[0]}"] += 1
                         continue
                     row = {"id": rid, "group_id": pid, "label": 1, "language": p["language"], "code": code, "source": a.provider,
                            "generator": a.model, "temperature": temp, "prompt_style": style}
                     with open(a.out, "a", encoding="utf-8") as f:
-                        f.write(__import__("json").dumps(row, ensure_ascii=False) + "\n")
-                    n_new += 1
+                        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+                    log({**base, "status": "ok", "seconds": dt})
+                    counts["accepted"] += 1
                     time.sleep(a.sleep)
-    print(f"generated {n_new} new samples -> {a.out}")
+    print(f"-> {a.out} (attempt log: {log_path})")
+    for k, v in sorted(counts.items()):
+        print(f"  {k}: {v}")
+    if seconds:
+        print(f"  seconds per generation: median {statistics.median(seconds):.1f}, mean {statistics.mean(seconds):.1f}, "
+              f"min {min(seconds):.1f}, max {max(seconds):.1f} (n={len(seconds)})")
 
 
 # ------------------------------------------------------------------ merge / validate
