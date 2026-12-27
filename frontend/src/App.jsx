@@ -4,10 +4,13 @@ import { api } from "./api.js";
 import { ThemeCtx } from "./charts.jsx";
 import { useLocal, useRoute, useTheme } from "./hooks.js";
 import { cx } from "./ui.jsx";
-import Dashboard from "./views/Dashboard.jsx";
+import Landing from "./landing/Landing.jsx";
 import History from "./views/History.jsx";
-import Models from "./views/Models.jsx";
 import Rules from "./views/Rules.jsx";
+
+// Charts (recharts) and the editor (Monaco) load only on the pages that use them, never on the landing page.
+const Dashboard = lazy(() => import("./views/Dashboard.jsx"));
+const Models = lazy(() => import("./views/Models.jsx"));
 
 const Workspace = lazy(() => import("./views/Workspace.jsx"));
 const ReportPage = lazy(() => import("./views/ReportPage.jsx"));
@@ -28,7 +31,7 @@ function Loading() {
 }
 
 export default function App() {
-  const [route, go] = useRoute("dashboard");
+  const [route, go] = useRoute("home");
   const [theme, toggleTheme] = useTheme();
   const [saved, setSaved] = useLocal("cg.workspace.v2", initialWs);
   const [job, setJob] = useState({ status: "idle", report: null, error: null, ranCode: {} });
@@ -50,15 +53,16 @@ export default function App() {
     go("analyze");
   };
   const m = health?.models;
+  if (route.page === "home") return <ThemeCtx.Provider value={theme}><Landing theme={theme} toggleTheme={toggleTheme} go={go} onExample={loadIntoWorkspace} /></ThemeCtx.Provider>;
   const page = NAV.find((n) => n[0] === route.page) || (route.page === "report" ? ["report", "Report", FileClock, "Analysis report"] : NAV[0]);
 
   return (
     <ThemeCtx.Provider value={theme}>
       <div className={cx("shell", navOpen && "nav-open")}>
         <aside className="side" aria-label="Main navigation">
-          <div className="brand" onClick={() => go("dashboard")} role="link" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && go("dashboard")}>
+          <div className="brand" onClick={() => go("home")} role="link" tabIndex={0} aria-label="CodeGuard home" onKeyDown={(e) => e.key === "Enter" && go("home")}>
             <span className="logo"><ShieldHalf size={20} aria-hidden /></span>
-            <span><b>CodeGuard</b><small>Code integrity AI</small></span>
+            <span><b>CodeGuard</b><small>Submission checks</small></span>
           </div>
           <nav>
             {NAV.map(([k, label, Icon, hint]) => (

@@ -1,5 +1,5 @@
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Activity, ArrowRight, Bot, BrainCircuit, Bug, Copy, FileCode2, FlaskConical, Gauge, Languages, ListChecks, RefreshCw, ShieldAlert, Sparkles } from "lucide-react";
+import { Activity, ArrowRight, Bot, BrainCircuit, Bug, Copy, FileCode2, FlaskConical, Gauge, Languages, ListChecks, RefreshCw, ShieldAlert } from "lucide-react";
 import { api } from "../api.js";
 import { ChartTip, LegendRow, axisProps, useColors } from "../charts.jsx";
 import { useAsync } from "../hooks.js";
@@ -18,23 +18,11 @@ export default function Dashboard({ go, health, onExample }) {
 
   return (
     <div className="page stack">
-      <section className="hero">
-        <div className="hero-txt">
-          <Badge tone="ai" icon={Sparkles}>AI · Plagiarism · Security</Badge>
-          <h2>Know where your code came from — and where it’s weak.</h2>
-          <p>One pass flags AI-generated code, finds copying that survives renaming and reordering, and pinpoints insecure lines with CWE-tagged fixes.</p>
-          <div className="row-wrap">
-            <Button variant="primary" icon={ArrowRight} onClick={() => go("analyze")}>Start an analysis</Button>
-            <Button icon={FlaskConical} onClick={() => onExample(EXAMPLES[0].files, EXAMPLES[0].title)}>Try the demo</Button>
-          </div>
-        </div>
-        <div className="hero-art" aria-hidden>
-          <div className="orb o1" /><div className="orb o2" /><div className="orb o3" />
-          <div className="hero-card"><Bot size={18} /><span>AI likelihood</span><b>87%</b></div>
-          <div className="hero-card c2"><Copy size={18} /><span>Similarity</span><b>94%</b></div>
-          <div className="hero-card c3"><ShieldAlert size={18} /><span>CWE-78</span><b>High</b></div>
-        </div>
-      </section>
+      <div className="dash-head">
+        <p>Totals and charts from the analyses stored on this server.</p>
+        <Button variant="primary" size="sm" icon={ArrowRight} onClick={() => go("analyze")}>Start an analysis</Button>
+        <Button size="sm" icon={FlaskConical} onClick={() => onExample(EXAMPLES[0].files, EXAMPLES[0].title)}>Try the demo</Button>
+      </div>
 
       <div className="stats-grid">
         {loading && !st ? [0, 1, 2, 3].map((i) => <Skeleton key={i} h={108} />) : <>
@@ -57,7 +45,7 @@ export default function Dashboard({ go, health, onExample }) {
       {st && !empty && <>
         <div className="grid-2-1">
           <Card title="Activity — last 14 days" icon={Activity} actions={<Button size="sm" icon={RefreshCw} onClick={reload} aria-label="Refresh" />}>
-            <LegendRow items={[["Files analyzed", c.s1], ["Files flagged", c.sim]]} />
+            <LegendRow items={[["Files analyzed", c.s1], ["Files flagged", c.bad]]} />
             <ResponsiveContainer width="100%" height={230}>
               <BarChart data={st.timeline} margin={{ top: 8, right: 8, left: -18, bottom: 0 }} barGap={2} barCategoryGap="22%">
                 <CartesianGrid vertical={false} stroke={c.grid} />
@@ -65,7 +53,7 @@ export default function Dashboard({ go, health, onExample }) {
                 <YAxis allowDecimals={false} {...axisProps(c)} />
                 <Tooltip content={<ChartTip labelFmt={dayLabel} />} cursor={{ fill: c.grid }} />
                 <Bar dataKey="files" name="Files analyzed" fill={c.s1} radius={[4, 4, 0, 0]} maxBarSize={14} />
-                <Bar dataKey="flagged" name="Files flagged" fill={c.sim} radius={[4, 4, 0, 0]} maxBarSize={14} />
+                <Bar dataKey="flagged" name="Files flagged" fill={c.bad} radius={[4, 4, 0, 0]} maxBarSize={14} />
               </BarChart>
             </ResponsiveContainer>
           </Card>

@@ -2,10 +2,13 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
 import { ToastProvider } from "./ui.jsx";
+import "./fonts.css";
+import "./tokens.css";
 import "./styles.css";
 
 // Apply the saved theme before first paint (no inline script: the CSP forbids it).
-try { document.documentElement.dataset.theme = JSON.parse(localStorage.getItem("cg.theme")) || "dark"; } catch { document.documentElement.dataset.theme = "dark"; }
+const systemTheme = () => (window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+try { document.documentElement.dataset.theme = JSON.parse(localStorage.getItem("cg.theme")) || systemTheme(); } catch { document.documentElement.dataset.theme = systemTheme(); }
 
 class Boundary extends React.Component {
   state = { error: null };

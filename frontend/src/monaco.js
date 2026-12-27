@@ -11,16 +11,24 @@ import EditorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker";
 
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 
+// Ink-only syntax colours (matching the landing page), so red and amber stay reserved for flags.
+const inkRules = (ink, ink2, ink3) => [
+  { token: "", foreground: ink }, { token: "keyword", foreground: ink, fontStyle: "bold" },
+  { token: "string", foreground: ink2, fontStyle: "italic" }, { token: "number", foreground: ink2 },
+  { token: "comment", foreground: ink3, fontStyle: "italic" }, { token: "type", foreground: ink2 }, { token: "delimiter", foreground: ink2 },
+];
 monaco.editor.defineTheme("cg-dark", {
-  base: "vs-dark", inherit: true, rules: [{ token: "comment", foreground: "6b7389", fontStyle: "italic" }],
-  colors: { "editor.background": "#0f1218", "editor.lineHighlightBackground": "#171b24", "editorLineNumber.foreground": "#3d4456",
-    "editorLineNumber.activeForeground": "#9aa3b8", "editorGutter.background": "#0f1218", "editor.selectionBackground": "#3b3f6e88",
-    "scrollbarSlider.background": "#ffffff14", "scrollbarSlider.hoverBackground": "#ffffff24", "editorWidget.background": "#161a23" },
+  base: "vs-dark", inherit: true, rules: inkRules("ede6d6", "cfc7b6", "a69e8f"),
+  colors: { "editor.background": "#211f1b", "editor.foreground": "#ede6d6", "editor.lineHighlightBackground": "#2a2823", "editorLineNumber.foreground": "#6f685c",
+    "editorLineNumber.activeForeground": "#cfc7b6", "editorGutter.background": "#211f1b", "editor.selectionBackground": "#ede6d62e",
+    "editorCursor.foreground": "#ede6d6", "scrollbarSlider.background": "#ede6d614", "scrollbarSlider.hoverBackground": "#ede6d624", "editorWidget.background": "#24221e",
+    "editorHoverWidget.background": "#24221e", "editorHoverWidget.border": "#ede6d638" },
 });
 monaco.editor.defineTheme("cg-light", {
-  base: "vs", inherit: true, rules: [{ token: "comment", foreground: "8a93a6", fontStyle: "italic" }],
-  colors: { "editor.background": "#ffffff", "editor.lineHighlightBackground": "#f4f6fb", "editorLineNumber.foreground": "#c0c6d4",
-    "editorGutter.background": "#ffffff" },
+  base: "vs", inherit: true, rules: inkRules("1c1a17", "4a453d", "6b6458"),
+  colors: { "editor.background": "#fbf8f2", "editor.foreground": "#1c1a17", "editor.lineHighlightBackground": "#f3ede2", "editorLineNumber.foreground": "#a39a8a",
+    "editorLineNumber.activeForeground": "#4a453d", "editorGutter.background": "#fbf8f2", "editor.selectionBackground": "#1c1a1724",
+    "editorCursor.foreground": "#1c1a17", "editorWidget.background": "#eee6d6", "editorHoverWidget.background": "#fbf8f2", "editorHoverWidget.border": "#cbbfa9" },
 });
 
 loader.config({ monaco });
