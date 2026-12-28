@@ -2,7 +2,7 @@
 
 CodeGuard runs one analysis that answers three questions about source code:
 
-1. **Was it AI-generated?** One engine gives the verdict: an XGBoost model over 45 stylometric features when it was trained on the file's language, otherwise an optional fine-tuned CodeBERT, otherwise an explainable stylometric heuristic. The other engines' scores are shown for reference only. It also attributes the score to individual blocks of code.
+1. **Does it look AI-generated?** An **experimental** AI-style score. For Python it comes from an XGBoost model trained on qwen2.5-coder:3b output vs human contest solutions (100 problems; see [The trained AI model](#the-trained-ai-model-experimental)); for other languages from an explainable stylometric heuristic. The score is shown next to the verdict but **never raises a file or batch verdict**. It also attributes the score to individual blocks of code.
 2. **Was it copied?** It uses k-gram winnowing on normalized tokens and AST-subtree matching. Matches survive identifier renaming, statement reordering, comment edits and dead-code insertion. Instructor **starter code** can be excluded from matching. The output includes a batch heatmap, clusters, a side-by-side compare view and an opt-in reference corpus.
 3. **Is it insecure?** It applies 50 CWE- and OWASP-tagged static rules, each with a concrete fix. An optional fine-tuned classifier can add function-level checks.
 
@@ -142,21 +142,32 @@ macOS/Linux users can run `make setup`, then `make start` (or `make backend` + `
 
 Light and dark themes are available (the sun/moon button), and the layout adapts down to phone width. Workspace files persist in the browser across reloads.
 
+### The trained AI model (experimental)
+
+The model in `backend/ml/artifacts/` is an XGBoost classifier over stylometric features of **Python** code. Comments and docstrings are stripped before its features are computed, in training and in prediction alike (`backend/app/core/strip.py`), because in the training data they gave the label away.
+
+- **What it was trained on:** qwen2.5-coder:3b solutions vs human solutions to the same **100 CodeContests problems** (`deepmind/code_contests`): 762 human and 887 AI files. The split is by problem (70/15/15), so no problem appears in two splits. The AI solutions were generated with three prompt styles at three temperatures and **were not checked for correctness**; human solutions are accepted contest submissions.
+- **Test split (15 problems, 246 files):** precision **0.98**, recall **0.92**, false positive rate **1.8%** (F1 0.95, ROC-AUC 0.99; 2 false positives, 11 missed AI files). The threshold (0.595) was chosen on the validation split.
+- **Outside contest code it is unreliable:** it flags **70% of human-written Python standard-library functions** (209 of 300). It mostly learns identifier naming (about 58% of its gain): contest authors use short names, the generator uses long descriptive ones. It separates contest-style code from qwen2.5-coder:3b output; it does **not** detect AI code in general.
+- **Other limits:** recall on AI files written as flat scripts (no functions) is 0.30 (10 such test files). Only one generator was used.
+
+For these reasons the AI-style score is shown as **experimental** and does not change any verdict: Attention and Review come from similarity and security only. Fine-tuning CodeBERT is future work; no CodeBERT model was trained.
+
 ### How the AI score works without training
 
 When no trained model is present, the **heuristic stylometry** engine gives an explainable estimate from 15 signals. These include comment and docstring density, type-hint coverage, identifier length, single-letter names, spacing and blank-line uniformity, naming consistency, main guards and defensive error handling. Its decision threshold is 60%, and every result is labelled with the engine that produced it.
 
 The heuristic has a known limit: polished, heavily documented human code (for example library code) also scores high. In a check against 120 Python standard-library functions, most scored above 50%. For a data-driven score, train XGBoost on a real labelled dataset (Models page, or the scripts below).
 
-### Which engine decides the verdict
+### Which engine gives the AI score
 
-Scores are **never averaged**. Exactly one engine decides, in this order:
+Scores are **never averaged**. Exactly one engine gives the AI-style score, in this order:
 
 1. **XGBoost**, if the trained model covers the file's language (the languages it was trained on are saved with it; other languages skip it).
 2. **CodeBERT**, if a fine-tuned model is loaded.
 3. **Heuristic stylometry** otherwise.
 
-The verdict uses that engine's own probability and its own threshold. A trained model's threshold is chosen on its validation split so that the false-positive rate there is at most the cap (5% by default). Averaging scores or thresholds of several engines would break that guarantee, and the two models are trained by separate scripts, so no shared validation scores exist to calibrate a combined threshold. XGBoost is preferred over CodeBERT because it is the model this project trains and evaluates end to end. Once a trained model decides, the heuristic (and CodeBERT, if XGBoost decides) is shown as **reference only** and does not change the verdict. The FPR cap holds on validation data only; it is not a guarantee on new code.
+The AI label uses that engine's own probability and its own threshold. (The file and batch verdicts do not use the AI label at all; see above.) A trained model's threshold is chosen on its validation split so that the false-positive rate there is at most the cap (5% by default). Averaging scores or thresholds of several engines would break that guarantee, and the two models are trained by separate scripts, so no shared validation scores exist to calibrate a combined threshold. XGBoost is preferred over CodeBERT because it is the model this project trains and evaluates end to end. Once a trained model decides, the heuristic (and CodeBERT, if XGBoost decides) is shown as **reference only** and does not change the verdict. The FPR cap holds on validation data only; it is not a guarantee on new code.
 
 Confidence is *low* for short files (under about 15 non-blank lines) whichever engine decides, because short code carries little stylistic evidence.
 
@@ -174,8 +185,12 @@ pip install -r requirements-ml.txt        # torch, transformers, datasets, LLM S
 python -m ml.build_dataset human-contests --out data/datasets/human.jsonl --max-problems 300 --per-problem 3
 python -m ml.build_dataset generate --human data/datasets/human.jsonl --provider anthropic --model <model-id> --out data/datasets/ai_anthropic.jsonl
 python -m ml.build_dataset merge --human data/datasets/human.jsonl --ai data/datasets/ai_anthropic.jsonl --out data/datasets/ai_dataset.jsonl
+#    the shipped model was built this way instead (local Ollama, resumable; every attempt is logged to <out>.log.jsonl):
+#    python -m ml.build_dataset human-contests --out data/datasets/human.jsonl --max-problems 100 --per-problem 9
+#    set OPENAI_BASE_URL=http://127.0.0.1:11434/v1 & set OPENAI_API_KEY=ollama
+#    python -m ml.build_dataset generate --human data/datasets/human.jsonl --provider openai --model qwen2.5-coder:3b --max-problems 100 --out data/datasets/ai.jsonl
 # 2. Detectors (70/15/15 split BY PROBLEM, so no problem leaks across splits)
-python -m ml.train_xgboost  --data data/datasets/ai_dataset.jsonl          # or upload the .jsonl on the Models page
+python -m ml.train_xgboost  --data data/datasets/ai_dataset.jsonl          # strips comments; --no-strip for comparison; --stdlib 300 checks false positives on stdlib code
 python -m ml.train_codebert --task ai --data data/datasets/ai_dataset.jsonl
 # 3. Plagiarism evaluation
 python -m ml.eval_plagiarism --stdlib                                     # or "Run benchmark" on the Models page
@@ -215,14 +230,17 @@ Every limit is configurable through `CODEGUARD_*` variables (see `.env.example`)
 
 ## Verification status
 
-- **80 backend tests pass.** They cover:
+- **91 backend tests pass.** They cover:
   - parsing in 5 languages and the stylometric features;
   - plagiarism under each obfuscation;
   - vulnerability rules, including regression tests for earlier false positives (`model.eval()`, `regex.exec()`, docstrings, block comments, `shell=True` in unrelated calls);
   - the heuristic AI engine;
   - XGBoost train → save → hot-load → serve, both from the CLI and the API;
+  - comment and docstring stripping, and that it leaves the XGBoost score unchanged;
+  - the AI-style score never raising a file or batch verdict;
   - jobs, uploads, limits, rate limiting, security headers, stats, export, history clearing, DB migration and UTC timestamps.
 - **End-to-end browser test (headless Chromium):** every page; the demo analyses; the AI, Similarity and Security tabs; Compare; the report page; the benchmark; the light theme; and a 390 px phone layout. There were zero console errors under the production CSP. Dev mode (Vite proxy), file upload, rename and Ctrl+Enter were also exercised.
 - **Plagiarism benchmark (100 real stdlib functions):** recall of 1.00 for rename, reorder and comment edits, 0.97 for dead code and 0.95 for all combined; 0.3% false positives on unrelated pairs. This is a mechanics check, not a thesis result; rerun it on your own dataset.
-- **Not verified here:** dataset downloads and LLM generation (network and API keys), CodeBERT training and inference (needs torch/GPU), and a real Windows machine. The `.bat` scripts use only standard `cmd` features, but they were written on Linux.
-- **The XGBoost tests use synthetic data** to prove the pipeline works; they say nothing about real-world accuracy. AI-code detection is probabilistic and weak on short or edited code. **Treat results as decision support, never as proof of misconduct.**
+- **Verified on Windows 11:** the CodeContests download, local generation with qwen2.5-coder:3b through Ollama, and XGBoost training on the result.
+- **Not verified here:** generation through the Anthropic or OpenAI APIs (API keys), CodeBERT training and inference (needs torch/GPU). The `.bat` scripts use only standard `cmd` features, but they were written on Linux.
+- **The XGBoost tests use synthetic data** to prove the pipeline works; they say nothing about real-world accuracy. The shipped model's measured results are in [The trained AI model](#the-trained-ai-model-experimental); tests also check that adding or removing comments never changes its score and that the AI score never raises a verdict. AI-code detection is probabilistic and weak on short or edited code. **Treat results as decision support, never as proof of misconduct.**

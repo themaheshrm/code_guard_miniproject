@@ -60,7 +60,7 @@ export default function ReportPage({ id, go }) {
       {head}
       <div className="stats-grid">
         <Stat icon={FileText} label="Overall verdict" value={<Badge tone={L.tone}>{L.label}</Badge>} sub={`${s.levels?.review || 0} review · ${s.levels?.attention || 0} attention · ${s.levels?.clear || 0} clear`} />
-        <Stat icon={Bot} tone="ai" label="Likely AI-generated" value={`${s.ai_flagged ?? 0} / ${s.n_files}`} sub={s.ai_mean != null ? `mean likelihood ${pct(s.ai_mean)}` : "AI detection off"} />
+        <Stat icon={Bot} tone="ai" label="Likely AI-generated (experimental)" value={`${s.ai_flagged ?? 0} / ${s.n_files}`} sub={s.ai_mean != null ? `mean likelihood ${pct(s.ai_mean)}` : "AI detection off"} />
         <Stat icon={Copy} tone="sim" label="Similar pairs" value={s.similar_pairs ?? 0} sub={`max similarity ${pct(s.max_similarity)}`} />
         <Stat icon={ShieldAlert} tone="sec" label="Security findings" value={s.findings ?? 0} sub={`${s.high_risk_files ?? 0} high-risk file(s)`} />
       </div>
