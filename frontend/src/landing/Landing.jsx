@@ -14,9 +14,10 @@ const pairAB = rep.plagiarism.pairs.find((p) => (p.a === A && p.b === B) || (p.a
 const side = (p, name) => (p.a === name ? "a" : "b");
 const srcLines = (name) => demo.sources[name].replace(/\n$/, "").split("\n");
 const trained = rep.models.xgboost?.available || rep.models.codebert?.available;
+const ENGINE_NAME = { xgboost: "trained XGBoost model", codebert: "CodeBERT model", heuristic: "heuristic engine" };
 const genDate = new Date(`${demo.generated_at}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
-const SIGNAL = { ai: "AI-style", similarity: "Similarity", security: "Security" };
+const SIGNAL = { ai: "AI-style (experimental)", similarity: "Similarity", security: "Security" };
 const LEVEL_ICON = { clear: Check, attention: TriangleAlert, review: X };
 const LANG_NAME = { python: "Python", java: "Java", c: "C", cpp: "C++", javascript: "JavaScript" };
 const SIGNAL_NAME = { docstring_ratio: "docstrings", type_hint_ratio: "type hints", main_guard: "__main__ guards", try_per_function: "try blocks" };
@@ -100,7 +101,7 @@ function Hero({ go }) {
         <h1 id="hero-h">Check code submissions for copying and security risks.</h1>
         <p>
           CodeGuard lines submissions up against each other, so a copy still shows after its variables are renamed, and scans
-          each file for risky patterns. It also gives an AI-style score: a rough signal, tuned mainly for Python.
+          each file for risky patterns. It also gives an experimental AI-style score, which never changes the verdict.
         </p>
         <button className="lp-btn lg" onClick={() => go("analyze")}>Analyze code <ArrowRight size={17} aria-hidden /></button>
       </div>
@@ -151,8 +152,8 @@ function Hero({ go }) {
           <Verdict level={fileA.verdict.level} />
           <ul className="lp-signals">
             {fileA.verdict.signals.map((s) => (
-              <li key={s.signal} className={s.flagged ? "flagged" : undefined}>
-                {s.flagged && <Flag size={12} aria-hidden className="sig-flag" />}<span className="sig-k">{SIGNAL[s.signal] || s.signal}</span> {s.summary}
+              <li key={s.signal} className={s.flagged && !s.experimental ? "flagged" : undefined}>
+                {s.flagged && !s.experimental && <Flag size={12} aria-hidden className="sig-flag" />}<span className="sig-k">{SIGNAL[s.signal] || s.signal}</span> {s.summary}
                 {s.flagged && <span className="sr"> (flagged)</span>}
               </li>
             ))}
@@ -161,7 +162,7 @@ function Hero({ go }) {
       </figure>
       <p className="hero-cap">
         The sample files on this page were written for the demonstration. Marks, notes and scores are CodeGuard {demo.version}’s
-        unedited output, generated {genDate}. The AI-style score came from the {fileA.ai.engine} engine
+        unedited output, generated {genDate}. The AI-style score came from the {ENGINE_NAME[fileA.ai.engine] || fileA.ai.engine}
         {trained ? "" : " (no trained model was loaded)"}.
       </p>
     </section>
@@ -293,7 +294,7 @@ function Pipeline() {
             <h3>{t}</h3>
             {d ? <p>{d}</p> : (
               <p>Each file gets a verdict, <Verdict level="clear" /> <Verdict level="attention" /> or <Verdict level="review" />, with the
-                lines behind every flag, a suggested fix and the AI-style score.</p>
+                lines behind every flag, a suggested fix and the experimental AI-style score.</p>
             )}
           </li>
         ))}
@@ -317,15 +318,21 @@ function Limits() {
       </div>
       <ul className="limits">
         <li>
-          <h3>The AI-style score is a guess from style.</h3>
+          <h3>The AI-style score is experimental.</h3>
           <div>
             <p>
-              It weighs {sig.total} style signals such as comments, naming and formatting. It runs on all {demo.languages.length} languages,
-              but {sig.python_only.length} of its signals ({pyOnly}) only apply to Python, so it is weakest everywhere else.
-              Tidy, well-commented human code can score high.
+              For Python it comes from an XGBoost model trained on qwen2.5-coder:3b output against human contest solutions,
+              100 problems. On 15 held-out problems: precision 0.98, recall 0.92, false positive rate 1.8%. But it flags 70% of
+              human-written Python standard-library functions, so it recognises code that resembles that model’s contest
+              answers, not AI code in general. The AI solutions it was trained on were not checked for correctness.
+            </p>
+            <p>
+              Other languages get a heuristic that weighs {sig.total} style signals; {sig.python_only.length} of them ({pyOnly}) only
+              apply to Python.
             </p>
             <p className="lim-fact">
-              {trained ? "A trained model was loaded for the sample above." : "No trained model was loaded for the sample above, so its score came from the heuristic engine alone."}
+              The score never raises a verdict: Attention and Review come from similarity and security only.
+              {trained ? "" : " No trained model was loaded for the sample above, so its score came from the heuristic engine."}
             </p>
           </div>
         </li>

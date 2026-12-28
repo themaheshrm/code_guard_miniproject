@@ -38,6 +38,11 @@ def build_engine(settings: Settings) -> Engine:
     return Engine(settings, ai, vuln)
 
 
+# The AI-style score is experimental: it is shown with the verdict but never raises it. The trained model separates
+# contest-style code from qwen2.5-coder:3b output and flags most human-written stdlib functions (see README).
+EXPERIMENTAL_SIGNALS = {"ai"}
+
+
 def _verdict(ai: dict | None, max_sim: float | None, risk: float | None, cfg: PlagiarismConfig) -> dict:
     flags = []
     if ai and ai.get("status") == "ok":
@@ -50,10 +55,11 @@ def _verdict(ai: dict | None, max_sim: float | None, risk: float | None, cfg: Pl
     if risk is not None:
         flags.append(("security", f"elevated security risk (score {risk:g}/100)" if risk >= 50
                       else "low security risk" if risk < 20 else f"moderate security risk (score {risk:g}/100)", risk >= 50))
-    n_flag = sum(f[2] for f in flags)
+    n_flag = sum(f[2] for f in flags if f[0] not in EXPERIMENTAL_SIGNALS)
     level = "review" if n_flag >= 2 else "attention" if n_flag == 1 else "clear"
     return {
-        "level": level, "signals": [{"signal": s, "summary": t, "flagged": f} for s, t, f in flags],
+        "level": level,
+        "signals": [{"signal": s, "summary": t, "flagged": f, "experimental": s in EXPERIMENTAL_SIGNALS} for s, t, f in flags],
         "disclaimer": "Probabilistic decision-support output; not proof of misconduct. Review flagged items manually.",
     }
 

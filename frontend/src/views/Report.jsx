@@ -14,9 +14,9 @@ export function VerdictBanner({ f }) {
       <div className="verdict-top"><Badge tone={L.tone}>{L.label}</Badge><h3>{L.title}</h3></div>
       <ul className="signals">
         {f.verdict.signals.map((s) => (
-          <li key={s.signal} className={s.flagged ? "flag" : ""}>
+          <li key={s.signal} className={s.flagged && !s.experimental ? "flag" : ""}>
             {s.signal === "ai" ? <Bot size={14} aria-hidden /> : s.signal === "similarity" ? <Copy size={14} aria-hidden /> : <ShieldAlert size={14} aria-hidden />}
-            <span>{s.summary}</span>{s.flagged && <Badge tone="warn" icon={false}>flagged</Badge>}
+            <span>{s.summary}</span>{s.experimental ? <Badge tone="neutral" icon={false}>experimental · not in verdict</Badge> : s.flagged && <Badge tone="warn" icon={false}>flagged</Badge>}
           </li>
         ))}
       </ul>
@@ -29,7 +29,7 @@ function Rings({ f, plag }) {
   const ai = f.ai, v = f.vulnerability;
   return (
     <div className="rings">
-      <ScoreRing label="AI likelihood" color={c.ai} value={ai?.status === "ok" ? ai.probability : null} threshold={ai?.threshold}
+      <ScoreRing label="AI likelihood (experimental)" color={c.ai} value={ai?.status === "ok" ? ai.probability : null} threshold={ai?.threshold}
         display={ai?.status === "ok" ? pct(ai.probability) : "off"} sub={ai?.status === "ok" ? `${ai.confidence} conf.` : "not run"} />
       <ScoreRing label="Max similarity" color={c.sim} value={f.max_similarity} threshold={plag?.threshold}
         display={f.max_similarity == null ? "off" : pct(f.max_similarity)} sub={f.max_similarity == null ? "not run" : f.max_similarity >= (plag?.threshold ?? 0.5) ? "match found" : "no match"} />
@@ -72,7 +72,7 @@ function AiTab({ f, reveal }) {
     <div className="stack">
       <div className="ai-head">
         <div>
-          <div className="big">{pct(ai.probability)}<small> AI likelihood</small></div>
+          <div className="big">{pct(ai.probability)}<small> AI likelihood · experimental</small></div>
           <div className="row-wrap">
             <Badge tone={ai.label === "ai" ? "ai" : "good"} icon={ai.label === "ai" ? Bot : undefined}>{ai.label === "ai" ? "Likely AI-generated" : "Likely human-written"}</Badge>
             <Badge tone="neutral" icon={false}>{cap(ai.confidence)} confidence</Badge>

@@ -27,7 +27,7 @@ export default function Dashboard({ go, health, onExample }) {
       <div className="stats-grid">
         {loading && !st ? [0, 1, 2, 3].map((i) => <Skeleton key={i} h={108} />) : <>
           <Stat icon={ListChecks} label="Analyses" value={t.analyses} sub={`${t.files} files scanned${t.failed ? ` · ${t.failed} failed` : ""}`} />
-          <Stat icon={Bot} tone="ai" label="Likely AI-generated" value={t.ai_flagged} sub={st.ai_mean != null ? `mean likelihood ${pct(st.ai_mean)}` : "no AI scores yet"} />
+          <Stat icon={Bot} tone="ai" label="Likely AI-generated (experimental)" value={t.ai_flagged} sub={st.ai_mean != null ? `mean likelihood ${pct(st.ai_mean)}` : "no AI scores yet"} />
           <Stat icon={Copy} tone="sim" label="Similar pairs" value={t.similar_pairs} sub={`${st.corpus_size} files in saved corpus`} />
           <Stat icon={ShieldAlert} tone="sec" label="Security findings" value={t.findings} sub={`${t.high_risk_files} high-risk file(s)`} />
         </>}
